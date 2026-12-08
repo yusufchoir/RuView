@@ -793,3 +793,64 @@ config CSI_SEQ_DIAG
       Diagnostic. Emits the transmitter address and 802.11 sequence number for
       each CSI callback so the effect of the gate above can be measured rather
       than assumed. Verbose; leave off in normal operation.
+
+menu "Standalone Mini Web Dashboard"
+
+    config MINI_DASHBOARD_ENABLE
+        bool "Enable standalone read-only mini web dashboard on port 8032"
+        default n
+        help
+            Registers GET / (lightweight offline HTML/JS dashboard) and
+            GET /api/vitals (JSON snapshot from edge_processing) on the
+            existing port 8032 HTTP server. Disabled by default so standard
+            firmware builds are completely unchanged.
+
+    config MINI_DASHBOARD_WIFI_TX_POWER_QDBM
+        int "WiFi max TX power cap (quarter-dBm, 0 = SDK default 20 dBm)"
+        depends on MINI_DASHBOARD_ENABLE
+        default 0
+        range 0 80
+        help
+            Optional runtime WiFi max TX power cap in quarter-dBm (e.g. 60 = 15 dBm,
+            44 = 11 dBm, 0 = keep SDK default 20 dBm). Useful on USB-powered
+            ESP32-S3 DevKitC-1 boards that suffer RF TX distortion or 3.3V rail
+            droop at 20 dBm (auth/assoc timeouts at strong RSSI or dropped ARP/TCP).
+
+endmenu
+
+menu "SoftAP WiFi Provisioning"
+
+    config SOFTAP_PROVISION_ENABLE
+        bool "Enable Open SoftAP WiFi provisioning portal when unprovisioned"
+        default n
+        help
+            When enabled, if NVS "csi_cfg" has no WiFi SSID (or BOOT/GPIO0 is
+            held for 3 s at startup), the node starts an Open SoftAP portal
+            (192.168.4.1) with admin login, 2.4 GHz WiFi scan, and NVS save,
+            then restarts into pure STA mode. Disabled by default.
+
+    config SOFTAP_PROVISION_SSID_PREFIX
+        string "SoftAP SSID prefix"
+        depends on SOFTAP_PROVISION_ENABLE
+        default "RuView-Setup"
+        help
+            Prefix combined with the last 4 hex digits of the SoftAP MAC
+            (e.g. RuView-Setup-D480).
+
+    config SOFTAP_PROVISION_ADMIN_PASS
+        string "Setup portal admin login password"
+        depends on SOFTAP_PROVISION_ENABLE
+        default "ruview123"
+        help
+            Password required on the SoftAP web portal before scanning or
+            saving WiFi credentials. Change this for production deployments.
+
+    config SOFTAP_PROVISION_CAPTIVE_DNS
+        bool "Enable captive portal DNS responder (UDP 53 -> 192.168.4.1)"
+        depends on SOFTAP_PROVISION_ENABLE
+        default y
+        help
+            Answers DNS A queries with 192.168.4.1 while SoftAP provisioning is
+            active so phones automatically prompt to open the setup page.
+
+endmenu

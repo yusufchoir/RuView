@@ -1,0 +1,39 @@
+# Standalone mini web dashboard overlay for display-less ESP32-S3 (e.g. DevKitC-1 N16R8).
+#
+# Native macOS ESP-IDF v5.4 build (from firmware/esp32-csi-node):
+#   idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' set-target esp32s3
+#   idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' build
+#
+# Optional Docker build (from repo root):
+#   MSYS_NO_PATHCONV=1 docker run --rm \
+#     -v "$(pwd)/firmware/esp32-csi-node:/project" -w /project \
+#     espressif/idf:v5.4 bash -c \
+#     "idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' set-target esp32s3 && \
+#      idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' build"
+
+# Keep AMOLED display probe disabled so DevKitC-1 CSI yield does not drop to 0 pps.
+# CONFIG_DISPLAY_ENABLE is not set
+
+# Enable standalone read-only web dashboard on port 8032 (GET /, GET /api/vitals).
+CONFIG_MINI_DASHBOARD_ENABLE=y
+
+# Enable Open SoftAP WiFi setup portal (192.168.4.1) when unprovisioned or BOOT held 3s.
+CONFIG_SOFTAP_PROVISION_ENABLE=y
+CONFIG_SOFTAP_PROVISION_CAPTIVE_DNS=y
+
+# Route boot logs and assigned LAN IP to native USB-Serial/JTAG (/dev/cu.usbmodem*).
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# Extra LWIP socket headroom for concurrent browser requests + CSI UDP + ICMP ping.
+CONFIG_LWIP_MAX_SOCKETS=16
+
+# Balanced 10 Hz CSI self-ping (keeps CSI active without saturating TX/HTTP buffers).
+CONFIG_CSI_SELF_PING_HZ=10
+
+# Keep onboard 40 Hz LED flicker disabled in standalone mode.
+# CONFIG_LED_GAMMA_VIZ is not set
+
+# Cap runtime WiFi TX power at 15 dBm (60 quarter-dBm) to avoid 20 dBm TX
+# distortion and auth/assoc timeouts measured on USB-powered ESP32-S3 DevKitC-1.
+# Set to 0 if your board and power supply operate cleanly at 20 dBm.
+CONFIG_MINI_DASHBOARD_WIFI_TX_POWER_QDBM=60

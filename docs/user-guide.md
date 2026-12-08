@@ -389,6 +389,8 @@ docker run -p 127.0.0.1:3000:3000 -p 127.0.0.1:3001:3001 -p 5005:5005/udp \
 
 The ESP32 nodes stream binary CSI frames over UDP to port 5005. See [Hardware Setup](#esp32-s3-mesh) for flashing instructions.
 
+> **Standalone mode (no host server):** If you want a lightweight read-only dashboard (`GET /` and `GET /api/vitals` on port `8032`) served directly from an ESP32-S3 without running `sensing-server`, build the firmware with the opt-in [`sdkconfig.defaults.mini-dashboard`](../firmware/esp32-csi-node/sdkconfig.defaults.mini-dashboard) overlay — see [Standalone Mini Web Dashboard (ESP32-S3)](../firmware/esp32-csi-node/README.md#standalone-mini-web-dashboard-esp32-s3).
+
 The server only listens for those frames on `127.0.0.1` unless you tell it otherwise (ADR-296), so a native run needs `--udp-bind 0.0.0.0` to hear nodes on your network, plus `--udp-allow` with their IP or subnet (for example `192.168.1.0/24`). Without them the server starts fine but no node ever shows up. If you'd rather accept frames from any source on a trusted network, use `--udp-insecure-lan` instead of `--udp-allow`.
 
 #### Receiving ESP32 frames in Docker

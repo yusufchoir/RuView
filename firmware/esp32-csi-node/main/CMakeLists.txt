@@ -90,6 +90,16 @@ if(CONFIG_DISPLAY_ENABLE)
     list(APPEND REQUIRES esp_lcd esp_lcd_touch lvgl)
 endif()
 
+# Standalone mini web dashboard (compile-time optional, default OFF)
+if(CONFIG_MINI_DASHBOARD_ENABLE)
+    list(APPEND SRCS "mini_dashboard/mini_dashboard.c")
+endif()
+
+# Standalone SoftAP WiFi provisioning portal (compile-time optional, default OFF)
+if(CONFIG_SOFTAP_PROVISION_ENABLE)
+    list(APPEND SRCS "softap_provision/softap_provision.c")
+endif()
+
 if(CONFIG_WASM_ENABLE)
     list(APPEND REQUIRES wasm3)
 endif()

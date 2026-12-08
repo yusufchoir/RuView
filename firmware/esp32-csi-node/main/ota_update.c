@@ -274,6 +274,14 @@ static esp_err_t ota_start_server(httpd_handle_t *out_handle)
     config.max_uri_handlers = 14;  /* WASM endpoints (ADR-040) + /config. */
     /* Increase receive timeout for large uploads. */
     config.recv_wait_timeout = 30;
+#ifdef CONFIG_MINI_DASHBOARD_ENABLE
+    config.max_uri_handlers = 16;
+    config.task_priority = 7;
+    config.lru_purge_enable = true;
+    config.max_open_sockets = 6;
+    config.send_wait_timeout = 3;
+    config.recv_wait_timeout = 3;
+#endif
 
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);

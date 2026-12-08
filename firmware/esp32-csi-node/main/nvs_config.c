@@ -33,6 +33,8 @@ void nvs_config_load(nvs_config_t *cfg)
 
     cfg->led_mode = LED_MODE_FLICKER;
     cfg->led_brightness = 100;
+    cfg->wifi_provisioned = 0;
+    cfg->target_ip_provisioned = 0;
 
     /* Start with Kconfig compiled defaults */
     strlcpy(cfg->wifi_ssid, CONFIG_CSI_WIFI_SSID, sizeof(cfg->wifi_ssid));
@@ -120,6 +122,7 @@ void nvs_config_load(nvs_config_t *cfg)
     len = sizeof(buf);
     if (nvs_get_str(handle, "ssid", buf, &len) == ESP_OK && len > 1) {
         strlcpy(cfg->wifi_ssid, buf, sizeof(cfg->wifi_ssid));
+        cfg->wifi_provisioned = 1;
         ESP_LOGI(TAG, "NVS override: ssid=<configured>");
     }
 
@@ -134,6 +137,7 @@ void nvs_config_load(nvs_config_t *cfg)
     len = sizeof(buf);
     if (nvs_get_str(handle, "target_ip", buf, &len) == ESP_OK && len > 1) {
         strlcpy(cfg->target_ip, buf, sizeof(cfg->target_ip));
+        cfg->target_ip_provisioned = 1;
         ESP_LOGI(TAG, "NVS override: target_ip=%s", cfg->target_ip);
     }
 

@@ -58,11 +58,13 @@ FUZZ_JOBS     ?= 1
         test_thermal run_thermal test_csi_sanitize run_csi_sanitize \
         test_c6_antenna run_c6_antenna test_serial_onboarding run_serial_onboarding \
         test_config_rules run_config_rules \
-        run_delivery_contract test_ota_health run_ota_health run_onboarding_identity run_onboarding_console
+        run_delivery_contract test_ota_health run_ota_health run_onboarding_identity run_onboarding_console \
+        test_mini_dashboard_json run_mini_dashboard_json \
+        test_softap_provision_rules run_softap_provision_rules
 
 all: fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
      test_thermal test_csi_sanitize test_c6_antenna test_serial_onboarding \
-     test_ota_health test_config_rules
+     test_ota_health test_config_rules test_mini_dashboard_json test_softap_provision_rules
 
 # --- XIAO ESP32-C6 RF switch selection ---
 # Host-side truth table for the GPIO14 antenna selector. GPIO3 is always driven
@@ -219,9 +221,23 @@ test_mmwave_pins: test_mmwave_pins.c $(MAIN_DIR)/mmwave_pins.h
 run_mmwave_pins: test_mmwave_pins
 	./test_mmwave_pins
 
+test_mini_dashboard_json: test_mini_dashboard_json.c $(MAIN_DIR)/mini_dashboard/mini_dashboard_json.h
+	cc -std=c99 -Wall -Wextra -Werror -I$(MAIN_DIR)/mini_dashboard -o $@ $< -lm
+
+.PHONY: run_mini_dashboard_json
+run_mini_dashboard_json: test_mini_dashboard_json
+	./test_mini_dashboard_json
+
+test_softap_provision_rules: test_softap_provision_rules.c $(MAIN_DIR)/softap_provision/softap_provision_rules.h
+	cc -std=c99 -Wall -Wextra -Werror -I$(MAIN_DIR)/softap_provision -o $@ $<
+
+.PHONY: run_softap_provision_rules
+run_softap_provision_rules: test_softap_provision_rules
+	./test_softap_provision_rules
+
 host_tests: run_mmwave_pins run_self_ping run_edge_stbc run_edge_current_grid run_csi_he_gate run_node_mdns run_adr110 run_vitals run_mmwave_detect run_thermal run_csi_sanitize \
             run_c6_antenna run_serial_onboarding run_onboarding_identity run_onboarding_console run_delivery_contract run_ota_health \
-            run_config_rules run_config_recovery
+            run_config_rules run_config_recovery run_mini_dashboard_json run_softap_provision_rules
 	@echo "Host tests passed (firmware contracts, DSP, configuration recovery, onboarding and OTA health)"
 
 # --- Serialize fuzzer ---
@@ -260,5 +276,5 @@ run_all: run_serialize run_edge run_nvs
 clean:
 	rm -f fuzz_serialize fuzz_edge fuzz_nvs test_adr110 test_vitals test_mmwave_detect \
 		test_thermal test_csi_sanitize test_c6_antenna test_serial_onboarding \
-		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_edge_current_grid test_csi_he_gate test_node_mdns test_self_ping test_config_recovery
+		test_ota_health test_onboarding_identity test_config_rules test_edge_stbc test_edge_current_grid test_csi_he_gate test_node_mdns test_self_ping test_config_recovery test_mini_dashboard_json test_softap_provision_rules
 	rm -rf corpus_serialize/ corpus_edge/ corpus_nvs/

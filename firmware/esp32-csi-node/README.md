@@ -18,6 +18,7 @@ This firmware captures WiFi Channel State Information (CSI) from an ESP32-S3 (pr
 > | **Presence indicator** (heuristic) | Phase variance + adaptive threshold (60 s ambient learning) | Fast local indicator; strong RF interference can cause false positives — see [Tier 2 caveats](#what-this-firmware-does-not-do-tier-2-caveats) |
 > | **Fall detection** | Phase acceleration threshold | Configurable sensitivity |
 > | **Programmable sensing** | WASM modules loaded over HTTP | Hot-swap, no reflash |
+> | **Standalone mini dashboard** (opt-in) | Read-only offline HTML/JS UI + JSON snapshot on port 8032 (`GET /`, `GET /api/vitals`) | Compile-time opt-in (`CONFIG_MINI_DASHBOARD_ENABLE=y`, default off); no host server required |
 
 ## ESP32-C5 candidate: installation and qualification
 
@@ -338,6 +339,10 @@ Navigate to [http://localhost:3000](http://localhost:3000) in your browser.
 curl -X POST http://<ESP32_IP>:8032/wasm/upload --data-binary @gesture.rvf
 curl http://<ESP32_IP>:8032/wasm/list
 ```
+
+### 7. (Optional) Standalone Mini Web Dashboard (no host server)
+
+If you want to view live presence, motion, phase waveforms, and experimental vitals directly from an ESP32-S3 on any phone or browser without running a Mac/PC/Pi sensing server, build with [`sdkconfig.defaults.mini-dashboard`](sdkconfig.defaults.mini-dashboard) and open `http://<ESP32_IP>:8032/`. See [Standalone Mini Web Dashboard (ESP32-S3)](#standalone-mini-web-dashboard-esp32-s3) below for full build, flash, and provisioning steps.
 
 ---
 
@@ -775,7 +780,7 @@ an authenticated update.
 
 ## Kconfig Menus
 
-Three configuration menus are available via `idf.py menuconfig`:
+Configuration menus available via `idf.py menuconfig`:
 
 ### "CSI Node Configuration"
 
@@ -788,6 +793,118 @@ Processing tier selection, vitals interval, top-K subcarrier count, fall detecti
 ### "WASM Programmable Sensing (ADR-040)"
 
 Maximum module slots, Ed25519 signature verification toggle, timer interval for `on_timer()` callbacks.
+
+### "Standalone Mini Web Dashboard"
+
+Opt-in compile-time toggle (`CONFIG_MINI_DASHBOARD_ENABLE`, default `n`) that registers `GET /` and `GET /api/vitals` on the existing port `8032` HTTP server.
+
+---
+
+## Standalone Mini Web Dashboard (ESP32-S3)
+
+### Overview and Isolation Contract
+
+- **Opt-in by default:** Disabled unless built with `CONFIG_MINI_DASHBOARD_ENABLE=y` (default `n`), so standard S3/C6/C5/QEMU/CI firmware builds remain completely unchanged.
+- **Modular implementation:** Isolated in [`main/mini_dashboard/`](main/mini_dashboard/mini_dashboard.h) (`mini_dashboard.h`, `mini_dashboard_json.h`, `mini_dashboard.c`) and enabled via the [`sdkconfig.defaults.mini-dashboard`](sdkconfig.defaults.mini-dashboard) overlay.
+- **Read-only on port 8032:** Registers `GET /` (offline self-contained HTML/CSS/JS UI) and `GET /api/vitals` (JSON snapshot from `edge_processing`) on the existing `ota_server` instance using static buffers off the `httpd` task stack. Authenticated endpoints (`/ota`, `/config`) remain protected by the OTA PSK.
+
+### 1. Build Firmware (Display-less ESP32-S3 / DevKitC-1)
+
+**Option A — Docker (`espressif/idf:v5.4`, from the repository root):**
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm \
+  -v "$(pwd)/firmware/esp32-csi-node:/project" -w /project \
+  espressif/idf:v5.4 bash -c \
+  "idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' set-target esp32s3 && \
+   idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' build"
+```
+
+**Option B — Native ESP-IDF v5.4 (macOS / Linux, from `firmware/esp32-csi-node`):**
+
+```bash
+idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' set-target esp32s3
+idf.py -DSDKCONFIG_DEFAULTS='sdkconfig.defaults;sdkconfig.defaults.devkitc;sdkconfig.defaults.mini-dashboard' build
+```
+
+> **Note:** [`sdkconfig.defaults.mini-dashboard`](sdkconfig.defaults.mini-dashboard) keeps `CONFIG_DISPLAY_ENABLE` unset (preventing the DevKitC-1 `0 pps` panel-probe issue) and enables `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` so boot logs and the assigned LAN IP appear on the native USB port (e.g., `/dev/cu.usbmodem*`).
+
+### 2. Flash to ESP32-S3
+
+First verify the serial port, chip type, and flash size:
+
+```bash
+python -m esptool --port <SERIAL_PORT> flash-id
+```
+
+Then flash all four offsets matching the 8 MB partition layout (`--flash_size 8MB` is compatible with both 8 MB and 16 MB ESP32-S3 boards; replace `<SERIAL_PORT>` with `/dev/cu.usbmodem1101` on macOS, `/dev/ttyACM0` or `/dev/ttyUSB0` on Linux, or `COM7` on Windows):
+
+```bash
+python -m esptool --chip esp32s3 --port <SERIAL_PORT> --baud 460800 \
+  write_flash --flash_mode dio --flash_size 8MB \
+  0x0     firmware/esp32-csi-node/build/bootloader/bootloader.bin \
+  0x8000  firmware/esp32-csi-node/build/partition_table/partition-table.bin \
+  0xf000  firmware/esp32-csi-node/build/ota_data_initial.bin \
+  0x20000 firmware/esp32-csi-node/build/esp32-csi-node.bin
+```
+
+### 3. Provision WiFi (2.4 GHz) and Find the Node IP
+
+**Option A — Over WiFi (SoftAP Setup Portal, enabled by `sdkconfig.defaults.mini-dashboard`):**
+
+When the node has no WiFi SSID saved in NVS yet (or when you hold the physical **`BOOT` (GPIO0)** button for 3 seconds while powering on/resetting), it broadcasts an **Open SoftAP** named `RuView-Setup-<MAC4>` (for example `RuView-Setup-D480`) at `192.168.4.1`:
+
+1. Connect your phone or laptop to `RuView-Setup-<MAC4>` (captive portal DNS automatically prompts on phones, or open `http://192.168.4.1/`).
+2. Log in with the portal admin password (`CONFIG_SOFTAP_PROVISION_ADMIN_PASS`, default `ruview123`).
+3. Click **Pindai WiFi 2.4 GHz Sekitar**, choose your 2.4 GHz SSID, enter the WiFi password (and optional private `target_ip`), then click **Simpan & Hubungkan**.
+4. The node saves credentials to NVS, shuts off the SoftAP completely, and reboots into normal STA mode.
+
+To **change WiFi networks later** without USB:
+- **Physical button:** Hold **`BOOT` (GPIO0)** for 3 seconds **at any time while powered on** (no need to press `RST` first). The node clears stored WiFi credentials and restarts into `RuView-Setup-<MAC4>`.
+- **Web button:** Open `http://<ESP32_IP>:8032/`, click **Ganti WiFi**, enter the portal admin password (`CONFIG_SOFTAP_PROVISION_ADMIN_PASS`, default `ruview123`), and confirm reset.
+
+**Option B — Over USB (`provision.py`):**
+
+```bash
+printf '%s\n' 'YourWiFiPassword' > ~/.wifi-pass && chmod 600 ~/.wifi-pass
+python firmware/esp32-csi-node/provision.py \
+  --port <SERIAL_PORT> \
+  --ssid "Your24GHzSSID" \
+  --password-file ~/.wifi-pass \
+  --target-ip 192.168.1.100
+```
+
+Monitor the boot log at `115200` baud to confirm the node's LAN IPv4 address and registration log:
+
+```bash
+python -m serial.tools.miniterm <SERIAL_PORT> 115200
+```
+
+Look for the DHCP IPv4 address and:
+
+```text
+I (...) mini_dashboard: Mini web dashboard registered on port 8032 (GET /, GET /api/vitals)
+```
+
+### 4. Open the Mini Dashboard (No Host Server Needed)
+
+From any phone, tablet, or laptop browser on the same 2.4 GHz WiFi LAN, open:
+
+```text
+http://<ESP32_IP>:8032/
+```
+
+Or inspect the JSON snapshot directly:
+
+```bash
+curl http://<ESP32_IP>:8032/api/vitals
+```
+
+### What It Shows and Caveats
+
+- **Displayed signals:** Presence (`ADA ORANG` / `KOSONG`), motion indicator, presence score, motion energy, fall alert banner, RSSI, CSI sample rate (Hz), node ID/tier, uptime, live CSI phase waveform canvas, 32-bin subcarrier variance bar chart, plus experimental/non-medical breathing and heart-rate estimates and heuristic slot count (`n_persons`).
+- **Concurrency:** Keep active dashboard viewers low (1–2 browsers at the default 1 Hz polling interval) so HTTP traffic does not contend with WiFi CSI capture and LWIP buffers.
+- **Validation status:** Host unit tests (`make -C firmware/esp32-csi-node/test run_mini_dashboard_json`) verify JSON formatting, ring-buffer chronological ordering, NaN/Inf sanitization, and buffer-bounds safety; flashing and capturing a boot/runtime log on the physical ESP32-S3 remain required to qualify real hardware operation.
 
 ---
 

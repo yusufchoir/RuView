@@ -72,6 +72,8 @@ typedef struct {
      * in a bedroom -- hence runtime selectable rather than Kconfig-only. */
     uint8_t  led_mode;                   /**< 0=off, 1=steady colour, 2=40Hz flicker. */
     uint8_t  led_brightness;             /**< Percent, 0-100, scales the colormap. */
+    uint8_t  wifi_provisioned;           /**< 1 if WiFi SSID was explicitly loaded from NVS "csi_cfg". */
+    uint8_t  target_ip_provisioned;      /**< 1 if target_ip was explicitly loaded from NVS "csi_cfg". */
 } nvs_config_t;
 
 #define LED_MODE_OFF     0

@@ -33,6 +33,12 @@
 #include "power_mgmt.h"
 #include "wasm_runtime.h"
 #include "wasm_upload.h"
+#ifdef CONFIG_MINI_DASHBOARD_ENABLE
+#include "mini_dashboard/mini_dashboard.h"
+#endif
+#ifdef CONFIG_SOFTAP_PROVISION_ENABLE
+#include "softap_provision/softap_provision.h"
+#endif
 #include "display_task.h"
 #include "mmwave_sensor.h"
 #include "swarm_bridge.h"
@@ -121,6 +127,18 @@ static void event_handler(void *arg, esp_event_base_t event_base,
         /* The band API requires started WiFi. Set it before association,
          * using the same 2.4 GHz radio domain as existing CSI nodes. */
         ESP_ERROR_CHECK(esp_wifi_set_band_mode(WIFI_BAND_MODE_2G_ONLY));
+#endif
+#if defined(CONFIG_MINI_DASHBOARD_ENABLE) && (CONFIG_MINI_DASHBOARD_WIFI_TX_POWER_QDBM > 0)
+        esp_err_t tx_err = esp_wifi_set_max_tx_power(CONFIG_MINI_DASHBOARD_WIFI_TX_POWER_QDBM);
+        if (tx_err == ESP_OK) {
+            int8_t actual_qdbm = 0;
+            esp_wifi_get_max_tx_power(&actual_qdbm);
+            ESP_LOGI(TAG, "WiFi max TX power set to %.2f dBm (qdbm=%d)",
+                     (double)actual_qdbm / 4.0, (int)actual_qdbm);
+        } else {
+            ESP_LOGW(TAG, "esp_wifi_set_max_tx_power(%d) failed: %s",
+                     CONFIG_MINI_DASHBOARD_WIFI_TX_POWER_QDBM, esp_err_to_name(tx_err));
+        }
 #endif
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -225,9 +243,19 @@ static void wifi_init_sta(void)
     strlcpy((char *)wifi_config.sta.password, g_nvs_config.wifi_password,
             sizeof(wifi_config.sta.password));
 
-    /* If password is empty, use open auth */
+    /* If password is empty, use open auth without PMF/SAE. */
     if (strlen((char *)wifi_config.sta.password) == 0) {
         wifi_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+        wifi_config.sta.pmf_cfg.capable = false;
+        wifi_config.sta.pmf_cfg.required = false;
+        ESP_LOGI(TAG, "WiFi STA auth mode: OPEN (no password)");
+    } else {
+#ifdef CONFIG_SOFTAP_PROVISION_ENABLE
+        wifi_config.sta.pmf_cfg.capable = true;
+        wifi_config.sta.pmf_cfg.required = false;
+        wifi_config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+#endif
+        ESP_LOGI(TAG, "WiFi STA auth mode: WPA/WPA2/WPA3");
     }
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -468,6 +496,12 @@ void app_main(void)
 
     /* Initialize WiFi STA (skip entirely under QEMU mock — no RF hardware) */
 #ifndef CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT
+#ifdef CONFIG_SOFTAP_PROVISION_ENABLE
+    if (!g_nvs_config.wifi_provisioned || softap_provision_boot_button_held()) {
+        softap_provision_run_blocking();
+    }
+    softap_provision_start_reset_monitor();
+#endif
     wifi_init_sta();
 #else
     ESP_LOGI(TAG, "Mock CSI mode: skipping WiFi init (CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT)");
@@ -476,6 +510,13 @@ void app_main(void)
     /* Initialize UDP sender with runtime target */
 #ifdef CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT
     ESP_LOGI(TAG, "Mock CSI mode: skipping UDP sender init (no network)");
+#elif defined(CONFIG_MINI_DASHBOARD_ENABLE)
+    if (!g_nvs_config.target_ip_provisioned) {
+        ESP_LOGI(TAG, "Standalone Mini Dashboard mode: no target_ip in NVS, UDP streaming disabled to keep HTTP responsive");
+    } else if (stream_sender_init_with(g_nvs_config.target_ip, g_nvs_config.target_port) != 0) {
+        ESP_LOGE(TAG, "Failed to initialize UDP sender");
+        return;
+    }
 #else
     if (stream_sender_init_with(g_nvs_config.target_ip, g_nvs_config.target_port) != 0) {
         ESP_LOGE(TAG, "Failed to initialize UDP sender");
@@ -568,11 +609,23 @@ void app_main(void)
      * both S3 and C6 — replaces the broken 802.15.4 RX path in c6_timesync.
      * Skip on QEMU mock (no real WiFi → no ESP-NOW). */
 #ifndef CONFIG_CSI_MOCK_SKIP_WIFI_CONNECT
+#ifdef CONFIG_MINI_DASHBOARD_ENABLE
+    if (!g_nvs_config.target_ip_provisioned && g_nvs_config.tdm_node_count <= 1) {
+        ESP_LOGI(TAG, "Standalone Mini Dashboard mode: skipping ESP-NOW mesh sync");
+    } else {
+        esp_err_t espnow_ret = c6_sync_espnow_init();
+        if (espnow_ret != ESP_OK) {
+            ESP_LOGW(TAG, "c6_sync_espnow_init failed: %s (continuing without ESP-NOW sync)",
+                     esp_err_to_name(espnow_ret));
+        }
+    }
+#else
     esp_err_t espnow_ret = c6_sync_espnow_init();
     if (espnow_ret != ESP_OK) {
         ESP_LOGW(TAG, "c6_sync_espnow_init failed: %s (continuing without ESP-NOW sync)",
                  esp_err_to_name(espnow_ret));
     }
+#endif
 #endif
 
     /* ADR-039: Initialize edge processing pipeline. */
@@ -598,6 +651,11 @@ void app_main(void)
     if (ota_ret != ESP_OK) {
         ESP_LOGW(TAG, "OTA server init failed: %s", esp_err_to_name(ota_ret));
     }
+#ifdef CONFIG_MINI_DASHBOARD_ENABLE
+    if (ota_server != NULL) {
+        mini_dashboard_register(ota_server);
+    }
+#endif
 #ifdef CONFIG_CSI_NODE_MDNS
     /* Non-fatal: a node that cannot advertise still captures and streams. */
     (void)node_mdns_start(g_nvs_config.node_id, g_nvs_config.target_ip,
@@ -725,9 +783,17 @@ void app_main(void)
 #else
     bool has_display = false;                 /* display support not compiled in */
 #endif
+#ifdef CONFIG_MINI_DASHBOARD_ENABLE
+    if (!has_display && g_nvs_config.target_ip_provisioned) {
+        csi_collector_enable_data_capture();
+    } else if (!has_display) {
+        ESP_LOGI(TAG, "Standalone Mini Dashboard mode: keeping MGMT CSI filter for responsive HTTP");
+    }
+#else
     if (!has_display) {
         csi_collector_enable_data_capture();
     }
+#endif
 
     ESP_LOGI(TAG, "CSI streaming active → %s:%d (edge_tier=%u, OTA=%s, WASM=%s, mmWave=%s, swarm=%s, adapt=%s)",
              g_nvs_config.target_ip, g_nvs_config.target_port,

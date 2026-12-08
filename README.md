@@ -59,6 +59,7 @@ Every WiFi router already fills your space with radio waves. When people move, b
 - **Unified RF world model** — combine WiFi CSI, radar, UWB, and cellular sensing in one privacy-bounded scene model; accuracy is still synthetic until real-data validation
 - **Governed evidence** — attach privacy policy, uncertainty, provenance, and witness records to sensing events
 - **RuView MetaHarness** — use an AI operator to onboard, calibrate, train, verify, and check sensing claims
+- **Standalone ESP32-S3 mini web dashboard (opt-in)** — serve a lightweight offline LAN dashboard (`GET /` and `GET /api/vitals` on port `8032`) directly from an ESP32-S3 with no host sensing server; disabled by default (`CONFIG_MINI_DASHBOARD_ENABLE=n`). See [Standalone Mini Web Dashboard](firmware/esp32-csi-node/README.md#standalone-mini-web-dashboard-esp32-s3)
 
 <!-- ruview-capability-cards -->
 <table>
@@ -193,6 +194,8 @@ python -m esptool --chip esp32s3 --port COM9 --baud 460800 \
   0xf000 ota_data_initial.bin 0x20000 esp32-csi-node.bin
 python firmware/esp32-csi-node/provision.py --port COM9 \
   --ssid "YourWiFi" --password "secret" --target-ip 192.168.1.20
+# Standalone (no host PC/Pi): build with sdkconfig.defaults.mini-dashboard
+# and open http://<ESP32_IP>:8032/ from any browser on the same WiFi LAN.
 
 # Option 2b: WiFi 6 + 802.15.4 research sensing with ESP32-C6 ($6-10, ADR-110)
 # Same csi-node firmware compiled for the C6 target — picks up the C6
