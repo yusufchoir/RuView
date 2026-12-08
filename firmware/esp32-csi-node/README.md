@@ -903,7 +903,8 @@ curl http://<ESP32_IP>:8032/api/vitals
 ### What It Shows and Caveats
 
 - **Displayed signals:** Presence (`ADA ORANG` / `KOSONG`), motion indicator, presence score, motion energy, fall alert banner, RSSI, CSI sample rate (Hz), node ID/tier, uptime, live CSI phase waveform canvas, 32-bin subcarrier variance bar chart, plus experimental/non-medical breathing and heart-rate estimates and heuristic slot count (`n_persons`).
-- **Concurrency:** Keep active dashboard viewers low (1–2 browsers at the default 1 Hz polling interval) so HTTP traffic does not contend with WiFi CSI capture and LWIP buffers.
+- **Presence auto-calibration (`pres_thresh = 0`, default):** On boot, the on-device Tier 2 DSP learns the empty-room noise floor (`threshold = mean + 3 * sigma`) over the first **`1200` CSI frames** (`EDGE_CALIB_FRAMES`, ~60–75 s at 16–20 Hz, or longer if CSI rate is lower). Power-cycle or reset the ESP32-S3 with the room **empty** during that initial calibration window; booting with someone moving near the node can lock the threshold too high and cause the Mini Dashboard to display `KOSONG` (`n_persons = 0`) even while someone is present (the host `sensing-server` runs its own independent detector on raw UDP CSI). To recalibrate at any time, power-cycle or press `RST` in an empty room (or configure a fixed NVS `pres_thresh` in milli-units).
+- **Concurrency:** Keep active dashboard viewers low (1–2 browsers at the default 1.5 s polling interval) so HTTP traffic does not contend with WiFi CSI capture and LWIP buffers.
 - **Validation status:** Host unit tests (`make -C firmware/esp32-csi-node/test run_mini_dashboard_json`) verify JSON formatting, ring-buffer chronological ordering, NaN/Inf sanitization, and buffer-bounds safety; flashing and capturing a boot/runtime log on the physical ESP32-S3 remain required to qualify real hardware operation.
 
 ---
